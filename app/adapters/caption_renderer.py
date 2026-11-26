@@ -293,6 +293,36 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return header
 
 
+def _write_overlay_timeline(
+    frames_dir: str, segments: list[tuple[float, float, str]]
+) -> str:
+    """Sequence caption PNGs on one millisecond-precision overlay stream."""
+    timeline_path = os.path.join(frames_dir, "overlay.ffconcat")
+    entries = ["ffconcat version 1.0"]
+    cursor = 0.0
+
+    def append_frame(filename: str, duration: float | None = None) -> None:
+        entries.append(f"file '{filename}'")
+        # PNG's default 25 Hz time base would accumulate per-word rounding.
+        entries.append("option framerate 1000")
+        if duration is not None:
+            entries.append(f"duration {duration:.3f}")
+
+    for start, end, frame_path in segments:
+        start, end = round(start, 3), round(end, 3)
+        if start > cursor:
+            append_frame("blank.png", start - cursor)
+        if end > start:
+            append_frame(os.path.basename(frame_path), end - start)
+        cursor = end
+    # A real transparent packet clears the last word at its half-open end.
+    # The main video, rather than this finite image stream, owns output length.
+    append_frame("blank.png")
+    with open(timeline_path, "w", encoding="utf-8") as timeline:
+        timeline.write("\n".join(entries) + "\n")
+    return timeline_path
+
+
 def burn_captions(
     *,
     video_path: str,
@@ -348,27 +378,17 @@ def burn_captions(
             shutil.copy2(video_path, output_path)
             return output_path
 
-        # Build FFmpeg filter_complex with timed overlays
-        # Strategy: chain overlay filters, each enabled only during its time window
-        inputs = ["-i", video_path]
-        filter_parts = []
-        prev_label = "[0:v]"
-
-        for i, (start, end, frame_path) in enumerate(segments):
-            inputs.extend(["-i", frame_path])
-            input_idx = i + 1
-            out_label = f"[v{i}]" if i < len(segments) - 1 else "[vout]"
-            filter_parts.append(
-                f"{prev_label}[{input_idx}:v]overlay=0:0:enable='gte(t,{start:.3f})*lt(t,{end:.3f})'{out_label}"
-            )
-            prev_label = out_label
-
-        filter_complex = ";".join(filter_parts)
+        Image.new("RGBA", (video_width, video_height), (0, 0, 0, 0)).save(
+            os.path.join(frames_dir, "blank.png")
+        )
+        timeline_path = _write_overlay_timeline(frames_dir, segments)
 
         cmd = [
             "ffmpeg", "-y",
-            *inputs,
-            "-filter_complex", filter_complex,
+            "-i", video_path,
+            "-f", "concat", "-safe", "0", "-i", timeline_path,
+            "-filter_complex_threads", "1",
+            "-filter_complex", "[0:v][1:v]overlay=0:0:eof_action=pass[vout]",
             "-map", "[vout]",
             "-map", "0:a?",
             "-c:v", "libx264", "-preset", "fast", "-crf", "23",

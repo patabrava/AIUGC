@@ -1,6 +1,11 @@
 import pytest
 import tempfile
 import os
+import io
+import json
+import shutil
+import subprocess
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 from app.adapters.deepgram_client import Word, WordLevelTranscript
 from app.adapters.caption_renderer import (
@@ -156,7 +161,13 @@ class TestBurnCaptions:
     @patch("app.adapters.caption_renderer._get_video_fps", return_value=30.0)
     @patch("app.adapters.caption_renderer._get_video_dimensions", return_value=(1080, 1920))
     def test_burn_uses_half_open_overlay_windows_to_avoid_boundary_overlap(self, mock_dims, mock_fps, mock_duration, mock_run):
-        mock_run.return_value = MagicMock(returncode=0, stderr="")
+        timeline = []
+
+        def capture_timeline(cmd, **_kwargs):
+            timeline.extend(Path(cmd[cmd.index("-safe") + 3]).read_text().splitlines())
+            return MagicMock(returncode=0, stderr="")
+
+        mock_run.side_effect = capture_timeline
         transcript = WordLevelTranscript(
             words=[
                 Word("Bleibt", 0.0, 0.5),
@@ -176,10 +187,59 @@ class TestBurnCaptions:
             )
             cmd = mock_run.call_args[0][0]
             filter_complex = cmd[cmd.index("-filter_complex") + 1]
-            assert "between(t," not in filter_complex
-            assert "gte(t,0.000)*lt(t,0.500)" in filter_complex
-            assert "gte(t,0.500)*lt(t,0.900)" in filter_complex
+            assert cmd.count("-i") == 2
+            assert filter_complex.count("overlay=") == 1
+            assert timeline == [
+                "ffconcat version 1.0",
+                "file 'frame_0000.png'", "option framerate 1000", "duration 0.500",
+                "file 'frame_0001.png'", "option framerate 1000", "duration 0.400",
+                "file 'blank.png'", "option framerate 1000",
+            ]
         finally:
             os.unlink(input_path)
             if output_path and os.path.exists(output_path):
                 os.unlink(output_path)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="FFmpeg required")
+def test_real_caption_stream_preserves_fractional_boundaries_colors_and_audio(tmp_path):
+    source = tmp_path / "source ' with spaces.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+        "color=c=black:s=320x568:r=25:d=2", "-f", "lavfi", "-i",
+        "anullsrc=r=48000:cl=stereo", "-t", "2", "-c:v", "libx264",
+        "-c:a", "aac", str(source),
+    ], check=True, capture_output=True, timeout=30)
+    output = burn_captions(
+        video_path=str(source),
+        transcript=WordLevelTranscript(
+            words=[Word("A", .123, .407), Word("B", .407, 1.111), Word("C", 1.111, 1.4)],
+            full_text="A B C",
+        ),
+        correlation_id="real-caption-boundaries",
+    )
+    try:
+        def caption_pixels(frame_index):
+            frame = subprocess.run([
+                "ffmpeg", "-v", "error", "-i", output, "-vf",
+                f"select=eq(n\\,{frame_index})", "-frames:v", "1",
+                "-f", "image2pipe", "-vcodec", "png", "-",
+            ], check=True, capture_output=True, timeout=30)
+            return list(Image.open(io.BytesIO(frame.stdout)).convert("RGB").getdata())
+
+        # At 25 Hz, .120 is before the first word and .160 is after it.
+        assert max(max(pixel) for pixel in caption_pixels(3)) < 15
+        assert any(min(pixel) > 200 for pixel in caption_pixels(4))
+        assert any(min(pixel) > 200 for pixel in caption_pixels(10))  # .400: A
+        assert any(r > 180 and g > 140 and b < 100 for r, g, b in caption_pixels(11))  # .440: B
+        assert any(min(pixel) > 200 for pixel in caption_pixels(28))  # 1.120: C
+        assert max(max(pixel) for pixel in caption_pixels(35)) < 15  # 1.400: cleared
+        assert max(max(pixel) for pixel in caption_pixels(45)) < 15  # no frozen tail
+        probe = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", output,
+        ]))
+        assert float(probe["format"]["duration"]) == pytest.approx(2.0, abs=.04)
+        assert [stream["codec_type"] for stream in probe["streams"]] == ["video", "audio"]
+        assert probe["streams"][0]["r_frame_rate"] == "25/1"
+    finally:
+        os.unlink(output)
