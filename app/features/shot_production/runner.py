@@ -106,7 +106,7 @@ logger = get_logger(__name__)
 
 _BORDERLINE_TRANSCRIPT_MAX_WER = 0.15
 _BORDERLINE_TRANSCRIPT_MIN_CONFIDENCE = 0.95
-_BORDERLINE_TRANSCRIPT_MODEL = "gemini-2.5-flash"
+_BORDERLINE_TRANSCRIPT_MODEL = "gemini-3.8-flash"
 _BORDERLINE_TRANSCRIPT_PROMPT = """Transcribe this short German speech literally. Do not correct grammar, infer missing words, identify the speaker, or use any expected sentence as a hint.
 
 Return JSON only with exactly this shape:

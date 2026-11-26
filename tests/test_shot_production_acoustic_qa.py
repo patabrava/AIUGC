@@ -46,7 +46,7 @@ def test_acoustic_qa_passes_only_clean_three_seam_review():
     report = evaluate_acoustic_seam_continuity(_clips(), llm_client=client)
     assert report.passed is True
     assert client.calls[0]["temperature"] == 0
-    assert client.calls[0]["model"] == "gemini-2.5-flash"
+    assert client.calls[0]["model"] == "gemini-3.8-flash"
     assert len(client.calls[0]["input_media"]) == 3
 
 

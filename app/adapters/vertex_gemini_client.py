@@ -277,7 +277,7 @@ class VertexGeminiClient:
         )
         data = self._post_generate_content(
             model=target_model,
-            location=location or self._settings.vertex_ai_location,
+            location=location or getattr(self._settings, "vertex_gemini_location", "") or self._settings.vertex_ai_location,
             payload=payload,
             log_event="vertex_gemini_generate_text",
             timeout_seconds=timeout_seconds,
@@ -309,7 +309,7 @@ class VertexGeminiClient:
         )
         data = self._post_generate_content(
             model=target_model,
-            location=self._settings.vertex_ai_location,
+            location=getattr(self._settings, "vertex_gemini_location", "") or self._settings.vertex_ai_location,
             payload=payload,
             log_event="vertex_gemini_generate_json",
         )

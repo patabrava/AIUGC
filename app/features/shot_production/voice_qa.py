@@ -12,7 +12,7 @@ from app.core.errors import ValidationError
 
 
 VOICE_QA_RUBRIC_VERSION = "voice-continuity-v1"
-DEFAULT_VOICE_QA_MODEL = "gemini-2.5-flash"
+DEFAULT_VOICE_QA_MODEL = "gemini-3.8-flash"
 
 _BLOCKING_COMPONENT_FIELDS = (
     "same_speaker_across_takes",

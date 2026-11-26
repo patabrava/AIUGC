@@ -190,3 +190,12 @@ def test_vertex_settings_materialize_google_application_credentials_json(monkeyp
     materialized = Path(resolved)
     assert materialized.is_file()
     assert materialized.read_text(encoding="utf-8") == adc_json
+
+
+def test_gemini_text_region_can_differ_from_veo_region(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _write_minimal_env(tmp_path, ["VERTEX_GEMINI_LOCATION=global", "VERTEX_AI_LOCATION=us-central1"])
+    settings = Settings()
+    assert settings.vertex_gemini_location == "global"
+    assert settings.vertex_ai_location == "us-central1"
+    assert VertexSettings().vertex_ai_location == "us-central1"

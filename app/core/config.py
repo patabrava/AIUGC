@@ -95,6 +95,11 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("VERTEX_GEMINI_MODEL"),
         description="Vertex Gemini model for text and JSON generation",
     )
+    vertex_gemini_location: str = Field(
+        "",
+        validation_alias=AliasChoices("VERTEX_GEMINI_LOCATION"),
+        description="Optional text/JSON region override; blank uses the Vertex video region.",
+    )
     vertex_gemini_image_model: str = Field(
         "gemini-2.5-flash-image",
         validation_alias=AliasChoices("VERTEX_GEMINI_IMAGE_MODEL"),

@@ -12,7 +12,7 @@ from app.core.errors import ValidationError
 
 
 ACOUSTIC_QA_RUBRIC_VERSION = "acoustic-seams-v1"
-DEFAULT_ACOUSTIC_QA_MODEL = "gemini-2.5-flash"
+DEFAULT_ACOUSTIC_QA_MODEL = "gemini-3.8-flash"
 _BOOLEAN_FIELDS = (
     "no_breath_restart",
     "no_duplicated_breath",

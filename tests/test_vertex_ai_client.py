@@ -1488,3 +1488,45 @@ def test_vertex_image_model_capabilities_preserve_reference_and_retry_contract(
         base64.b64encode(b"front").decode("ascii"),
         base64.b64encode(b"support").decode("ascii"),
     ]
+
+
+@pytest.mark.parametrize("method", ["text", "json"])
+@pytest.mark.parametrize("text_location,expected", [("global", "global"), ("", "us-central1")])
+def test_gemini_region_setting_keeps_video_region_independent(monkeypatch, method, text_location, expected):
+    from app.adapters.vertex_gemini_client import VertexGeminiClient
+
+    client = VertexGeminiClient()
+    monkeypatch.setattr(client, "_settings", SimpleNamespace(
+        vertex_gemini_model="gemini-3.8-flash",
+        vertex_gemini_location=text_location,
+        vertex_ai_location="us-central1",
+    ))
+    captured = {}
+
+    def fake_post(**kwargs):
+        captured.update(kwargs)
+        return {"candidates": [{"content": {"parts": [{"text": '{"ok":true}'}]}}]}
+
+    monkeypatch.setattr(client, "_post_generate_content", fake_post)
+    if method == "text":
+        assert client.generate_text(prompt="test") == '{"ok":true}'
+    else:
+        assert client.generate_json(prompt="test", json_schema={"type": "object"}) == {"ok": True}
+    assert captured["location"] == expected
+    assert client._settings.vertex_ai_location == "us-central1"
+
+
+def test_explicit_gemini_region_overrides_configured_text_region(monkeypatch):
+    from app.adapters.vertex_gemini_client import VertexGeminiClient
+
+    client = VertexGeminiClient()
+    monkeypatch.setattr(client, "_settings", SimpleNamespace(
+        vertex_gemini_model="test-model", vertex_gemini_location="global", vertex_ai_location="us-central1",
+    ))
+    captured = {}
+    def fake_post(**kwargs):
+        captured.update(kwargs)
+        return {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+    monkeypatch.setattr(client, "_post_generate_content", fake_post)
+    assert client.generate_text(prompt="test", location="europe-west4") == "ok"
+    assert captured["location"] == "europe-west4"
